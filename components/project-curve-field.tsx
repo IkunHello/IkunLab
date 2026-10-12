@@ -83,6 +83,29 @@ const fragmentShader = `
     return smoothstep(0.025, 0.72, field);
   }
 
+  float gaussianWeight(int offset) {
+    if (offset == 0) return 6.0;
+    if (offset == -1 || offset == 1) return 4.0;
+    return 1.0;
+  }
+
+  vec4 sampleFocusedImage(vec2 uv, float blurRadiusPx) {
+    if (blurRadiusPx < 0.01) return texture2D(uTexture, uv);
+    // Blur full-detail samples instead of selecting a coarse mip level.
+    // Convert CSS pixels through object-fit so the blur stays consistent
+    // across image resolutions, card sizes, browser zoom and screen DPR.
+    vec2 uvPerPixel = coverUv(vUv + 1.0 / uRectSize) - coverUv(vUv);
+    vec2 stepUv = uvPerPixel * blurRadiusPx * 0.5;
+    vec4 color = vec4(0.0);
+    for (int y = -2; y <= 2; y++) {
+      for (int x = -2; x <= 2; x++) {
+        vec2 sampleUv = clamp(uv + vec2(float(x), float(y)) * stepUv, 0.002, 0.998);
+        color += texture2D(uTexture, sampleUv) * gaussianWeight(x) * gaussianWeight(y);
+      }
+    }
+    return color / 256.0;
+  }
+
   void main() {
     vec2 screenUv = gl_FragCoord.xy / uResolution;
     float verticalArc = 1.0 - sin(clamp(screenUv.y, 0.0, 1.0) * 3.14159265);
@@ -100,7 +123,7 @@ const fragmentShader = `
     vec2 baseTextureUv = coverUv(surfaceUv);
 
     vec2 safeUv = baseTextureUv;
-    float mipBias = 0.0;
+    float blurRadiusPx = 0.0;
     // Scrolling does not need the depth pass. Keeping the expensive nine-tap
     // depth field behind a uniform branch preserves the hover interaction but
     // makes the ordinary gallery scroll a single colour-texture sample.
@@ -114,9 +137,9 @@ const fragmentShader = `
       float depth = texture2D(uDepthTexture, safeUv).r;
       float focusDepth = 0.78;
       float depthDefocus = smoothstep(0.08, 0.72, abs(depth - focusDepth));
-      mipBias = uDof * (1.35 + depthDefocus * 2.25);
+      blurRadiusPx = uDof * (1.2 + depthDefocus * 3.2);
     }
-    vec4 color = texture2D(uTexture, safeUv, mipBias);
+    vec4 color = sampleFocusedImage(safeUv, blurRadiusPx);
     vec2 localPoint = (surfaceUv - 0.5) * uRectSize;
     float distanceToEdge = roundedBox(localPoint, uRectSize * 0.5, uRadius);
     float alpha = 1.0 - smoothstep(-1.25, 1.25, distanceToEdge);
@@ -191,9 +214,9 @@ export function ProjectCurveField() {
     const resize = () => {
       width = innerWidth;
       height = innerHeight;
-      const desiredPixelRatio = Math.min(devicePixelRatio, 1.25);
-      const pixelBudgetRatio = Math.sqrt((2560 * 1440) / Math.max(1, width * height));
-      const pixelRatio = Math.max(.75, Math.min(desiredPixelRatio, pixelBudgetRatio));
+      const desiredPixelRatio = Math.min(devicePixelRatio, 2);
+      const pixelBudgetRatio = Math.sqrt((3840 * 2160) / Math.max(1, width * height));
+      const pixelRatio = Math.max(1, Math.min(desiredPixelRatio, pixelBudgetRatio));
       renderer.setPixelRatio(pixelRatio);
       renderer.setSize(width, height, false);
       renderResolution.set(renderer.domElement.width, renderer.domElement.height);

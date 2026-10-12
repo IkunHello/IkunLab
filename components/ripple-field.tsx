@@ -82,7 +82,9 @@ const paintShader = `
   void main() {
     vec2 hit = segmentDistance(gl_FragCoord.xy, uFrom.xy, uTo.xy);
     vec2 radiusWeight = mix(uFrom.zw, uTo.zw, hit.y);
-    float brush = 1.0 - smoothstep(radiusWeight.x * 0.2, radiusWeight.x, hit.x);
+    float brush = radiusWeight.x > 0.0
+      ? 1.0 - smoothstep(radiusWeight.x * 0.2, radiusWeight.x, hit.x)
+      : 0.0;
 
     vec4 low = (
       texture2D(uPrevious, vUv) * 4.0
@@ -199,6 +201,13 @@ const glassShader = `
   }
 
   void main() {
+    float height = filmHeight(vUv);
+    // No visible film below the minimum dissolve threshold. Skip normals,
+    // spectral noise and the 48 refracted scene samples on empty pixels.
+    if (height <= 0.016) {
+      gl_FragColor = vec4(0.0);
+      return;
+    }
     vec4 paint = texture2D(uPaint, vUv);
     float weight = (paint.z + paint.w) * 0.5;
     vec2 velocity = (0.5 - paint.xy - 0.001) * 2.0 * weight;
@@ -209,7 +218,6 @@ const glassShader = `
     // Thin-film reflections depend on surface slope, not pointer velocity.
     // Flat interiors have no coating; only bends and folds catch colored light.
     vec2 normalStep = vec2(10.0) / uResolution;
-    float height = filmHeight(vUv);
     vec2 slope = vec2(
       filmHeight(vUv + vec2(normalStep.x, 0.0)) - filmHeight(vUv - vec2(normalStep.x, 0.0)),
       filmHeight(vUv + vec2(0.0, normalStep.y)) - filmHeight(vUv - vec2(0.0, normalStep.y))
@@ -344,6 +352,7 @@ export function RippleField() {
     // CSS width excludes a classic scrollbar; innerWidth does not. All
     // screen-space data must use the actual displayed overlay rectangle.
     let viewport = canvas.getBoundingClientRect();
+    let viewportPixelRatio = 0;
 
     const renderer = new THREE.WebGLRenderer({
       canvas,
@@ -361,7 +370,7 @@ export function RippleField() {
     const outputScene = new THREE.Scene();
     const backdropCanvas = document.createElement('canvas');
     const backdropContext = backdropCanvas.getContext('2d');
-    const backdropTexture = new THREE.CanvasTexture(backdropCanvas);
+    let backdropTexture = new THREE.CanvasTexture(backdropCanvas);
     backdropTexture.colorSpace = THREE.SRGBColorSpace;
     backdropTexture.minFilter = THREE.LinearFilter;
     backdropTexture.magFilter = THREE.LinearFilter;
@@ -369,8 +378,10 @@ export function RippleField() {
 
     const refreshBackdrop = () => {
       if (!backdropContext) return;
+      const height = Math.max(1, Math.ceil(viewport.height));
+      const sizeChanged = backdropCanvas.width !== 2 || backdropCanvas.height !== height;
       backdropCanvas.width = 2;
-      backdropCanvas.height = Math.max(1, Math.ceil(viewport.height));
+      backdropCanvas.height = height;
       backdropContext.fillStyle = getComputedStyle(document.body).backgroundColor;
       backdropContext.fillRect(0, 0, backdropCanvas.width, backdropCanvas.height);
       document.querySelectorAll<HTMLElement>('section, footer').forEach((element) => {
@@ -383,6 +394,17 @@ export function RippleField() {
         backdropContext.fillStyle = color;
         backdropContext.fillRect(0, top, backdropCanvas.width, bottom - top);
       });
+      if (sizeChanged) {
+        // CanvasTexture uses immutable GPU storage. needsUpdate uploads pixels
+        // but does not resize that storage when its canvas dimensions change.
+        backdropTexture.dispose();
+        backdropTexture = new THREE.CanvasTexture(backdropCanvas);
+        backdropTexture.colorSpace = THREE.SRGBColorSpace;
+        backdropTexture.minFilter = THREE.LinearFilter;
+        backdropTexture.magFilter = THREE.LinearFilter;
+        backdropTexture.generateMipmaps = false;
+        glassMaterial.uniforms.uBackdrop.value = backdropTexture;
+      }
       backdropTexture.needsUpdate = true;
     };
 
@@ -447,6 +469,8 @@ export function RippleField() {
 
     let targets: [THREE.WebGLRenderTarget, THREE.WebGLRenderTarget];
     let heroTexture: THREE.CanvasTexture | null = null;
+    let heroTextureWidth = 0;
+    let heroTextureHeight = 0;
     const pointer = new THREE.Vector2(-1000, -1000);
     const previousPointer = new THREE.Vector2(-1000, -1000);
     const smoothedVelocity = new THREE.Vector2();
@@ -454,9 +478,30 @@ export function RippleField() {
     let hasPointer = false;
     let frame = 0;
     let lastTime = performance.now();
+    let densityUpperBound = 0;
+    // Density diffusion is a convex mix with the previous frame. This upper
+    // bound therefore includes diffusion, unlike a fixed wall-clock timeout.
+    const densityDecay = Math.max(DEFAULT_PARAMS.densityDissipation, DEFAULT_PARAMS.edgeDissipation) * 0.94 + 0.06;
+    const activeBounds = new THREE.Box2();
+    const brushPoint = new THREE.Vector2();
+
+    const clearOutput = () => {
+      renderer.setRenderTarget(null);
+      renderer.setScissorTest(false);
+      renderer.clear();
+    };
+
+    const stop = () => {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      densityUpperBound = 0;
+      activeBounds.makeEmpty();
+      clearOutput();
+    };
 
     const clearTargets = () => {
       if (!targets) return;
+      renderer.setScissorTest(false);
       const oldColor = renderer.getClearColor(new THREE.Color());
       const oldAlpha = renderer.getClearAlpha();
       renderer.setClearColor(new THREE.Color(0.5, 0.5, 0), 0);
@@ -468,9 +513,35 @@ export function RippleField() {
       renderer.setClearColor(oldColor, oldAlpha);
     };
 
-    const resize = () => {
-      viewport = canvas.getBoundingClientRect();
+    const resetPointer = () => {
+      hasPointer = false;
+      pointerMoved = false;
+      pointer.set(-1000, -1000);
+      previousPointer.copy(pointer);
+      smoothedVelocity.set(0, 0);
+    };
+
+    // Restoring or zooming the window is not a single layout step. The fixed
+    // overlay, responsive sections and the 3D canvas can settle on different
+    // frames, so a one-shot resize leaves the backdrop and hero UVs stale.
+    const syncLayout = () => {
+      stop();
+      const nextViewport = canvas.getBoundingClientRect();
       const pixelRatio = Math.min(devicePixelRatio, 1.25);
+      const sizeChanged = Math.abs(nextViewport.width - viewport.width) > 0.25
+        || Math.abs(nextViewport.height - viewport.height) > 0.25
+        || Math.abs(pixelRatio - viewportPixelRatio) > 0.001
+        || !targets;
+      viewport = nextViewport;
+
+      if (!sizeChanged) {
+        refreshBackdrop();
+        resetPointer();
+        clearTargets();
+        return;
+      }
+
+      viewportPixelRatio = pixelRatio;
       renderer.setPixelRatio(pixelRatio);
       renderer.setSize(viewport.width, viewport.height, false);
 
@@ -493,7 +564,24 @@ export function RippleField() {
       glassMaterial.uniforms.uResolution.value.set(viewport.width, viewport.height);
       refreshBackdrop();
       clearTargets();
-      hasPointer = false;
+      resetPointer();
+    };
+
+    let layoutSyncFrame = 0;
+    let layoutSyncTimer = 0;
+    const scheduleLayoutSync = () => {
+      cancelAnimationFrame(layoutSyncFrame);
+      clearTimeout(layoutSyncTimer);
+
+      syncLayout();
+      let remainingFrames = 3;
+      const settle = () => {
+        syncLayout();
+        remainingFrames--;
+        if (remainingFrames > 0) layoutSyncFrame = requestAnimationFrame(settle);
+      };
+      layoutSyncFrame = requestAnimationFrame(settle);
+      layoutSyncTimer = window.setTimeout(syncLayout, 160);
     };
 
     const onMove = (event: PointerEvent) => {
@@ -512,21 +600,46 @@ export function RippleField() {
         hasPointer = true;
       }
       pointerMoved = true;
+      if (!frame) {
+        lastTime = performance.now();
+        refreshBackdrop();
+        frame = requestAnimationFrame(render);
+      }
     };
 
     const reset = () => {
-      hasPointer = false;
-      pointerMoved = false;
-      smoothedVelocity.set(0, 0);
+      stop();
+      resetPointer();
       refreshBackdrop();
       clearTargets();
     };
 
     const render = (now: number) => {
-      frame = requestAnimationFrame(render);
+      frame = 0;
+      const liveViewport = canvas.getBoundingClientRect();
+      const livePixelRatio = Math.min(devicePixelRatio, 1.25);
+      if (
+        Math.abs(liveViewport.left - viewport.left) > 0.25
+        || Math.abs(liveViewport.top - viewport.top) > 0.25
+        || Math.abs(liveViewport.width - viewport.width) > 0.25
+        || Math.abs(liveViewport.height - viewport.height) > 0.25
+        || Math.abs(livePixelRatio - viewportPixelRatio) > 0.001
+      ) {
+        syncLayout();
+        return;
+      }
       const delta = Math.min(0.04, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
       const settings = DEFAULT_PARAMS;
+      densityUpperBound = pointerMoved ? 1 : densityUpperBound * densityDecay;
+      // filmHeight cannot exceed the maximum density in the simulation.
+      // Stop only once even that bound is below every dissolve threshold.
+      if (densityUpperBound <= 0.012) {
+        stop();
+        resetPointer();
+        clearTargets();
+        return;
+      }
 
       paintMaterial.uniforms.uPush.value = settings.pushStrength;
       paintMaterial.uniforms.uVorticity.value = settings.vorticity;
@@ -558,18 +671,26 @@ export function RippleField() {
       glassMaterial.uniforms.uNoiseJitter.value = settings.noiseJitter;
       glassMaterial.uniforms.uBlur.value = settings.blur;
 
-      if (!heroTexture) {
-        const source = document.querySelector<HTMLCanvasElement>('.physics-hero canvas');
-        if (source) {
-          heroTexture = new THREE.CanvasTexture(source);
+      const heroSource = document.querySelector<HTMLCanvasElement>('.physics-hero canvas');
+      if (heroSource && heroSource.width > 0 && heroSource.height > 0) {
+        if (!heroTexture || heroTexture.image !== heroSource
+          || heroTextureWidth !== heroSource.width || heroTextureHeight !== heroSource.height) {
+          // Reallocate using backing-store pixels, not its CSS rectangle:
+          // browser zoom/DPR can change these independently.
+          heroTexture?.dispose();
+          heroTexture = new THREE.CanvasTexture(heroSource);
+          heroTextureWidth = heroSource.width;
+          heroTextureHeight = heroSource.height;
           heroTexture.colorSpace = THREE.SRGBColorSpace;
           heroTexture.minFilter = THREE.LinearFilter;
           heroTexture.magFilter = THREE.LinearFilter;
           heroTexture.generateMipmaps = false;
           glassMaterial.uniforms.uHero.value = heroTexture;
         }
+      } else {
+        glassMaterial.uniforms.uHeroReady.value = 0;
       }
-      if (heroTexture) {
+      if (heroTexture && heroSource) {
         const source = heroTexture.image as HTMLCanvasElement;
         const rect = source.getBoundingClientRect();
         const visible = rect.bottom > viewport.top && rect.top < viewport.bottom && rect.width > 0 && rect.height > 0;
@@ -580,7 +701,24 @@ export function RippleField() {
           rect.width / viewport.width,
           rect.height / viewport.height,
         );
-        heroTexture.needsUpdate = visible;
+        // The overlay only needs a live 3D upload while a stroke is active.
+        const padding = DEFAULT_PARAMS.maxRadius + 384;
+        const pendingLeft = Math.min(pointer.x, previousPointer.x) / targets[0].width * viewport.width - padding;
+        const pendingRight = Math.max(pointer.x, previousPointer.x) / targets[0].width * viewport.width + padding;
+        const pendingBottom = Math.min(pointer.y, previousPointer.y) / targets[0].height * viewport.height - padding;
+        const pendingTop = Math.max(pointer.y, previousPointer.y) / targets[0].height * viewport.height + padding;
+        const supportLeft = Math.min(activeBounds.min.x, pointerMoved ? pendingLeft : Infinity);
+        const supportRight = Math.max(activeBounds.max.x, pointerMoved ? pendingRight : -Infinity);
+        const supportBottom = Math.min(activeBounds.min.y, pointerMoved ? pendingBottom : Infinity);
+        const supportTop = Math.max(activeBounds.max.y, pointerMoved ? pendingTop : -Infinity);
+        const heroLeft = rect.left - viewport.left;
+        const heroRight = rect.right - viewport.left;
+        const heroBottom = viewport.bottom - rect.bottom;
+        const heroTop = viewport.bottom - rect.top;
+        const strokeOverHero = supportLeft < heroRight && supportRight > heroLeft
+          && supportBottom < heroTop && supportTop > heroBottom;
+        glassMaterial.uniforms.uHeroReady.value = visible && strokeOverHero ? 1 : 0;
+        heroTexture.needsUpdate = visible && strokeOverHero;
       }
 
       const distance = pointer.distanceTo(previousPointer) / 0.25;
@@ -601,6 +739,24 @@ export function RippleField() {
       } else {
         from.copy(to);
         to.set(pointer.x, pointer.y, radius, 1);
+        if (!pointerMoved) {
+          // A stationary zero-radius brush must inject no new density.
+          from.z = 0;
+          from.w = 0;
+          to.w = 0;
+        }
+      }
+
+      if (pointerMoved) {
+        // Include the complete segment (even a fast event crossing the page),
+        // its brush radius, and room for fluid advection and normal filtering.
+        const padding = Math.max(from.z, to.z) / 0.25 + 384;
+        for (const point of [from, to]) {
+          const x = point.x / targets[0].width * viewport.width;
+          const y = point.y / targets[0].height * viewport.height;
+          activeBounds.expandByPoint(brushPoint.set(x - padding, y - padding));
+          activeBounds.expandByPoint(brushPoint.set(x + padding, y + padding));
+        }
       }
 
       const velocity = new THREE.Vector2(to.x - from.x, to.y - from.y).multiplyScalar(delta * 0.8);
@@ -609,6 +765,7 @@ export function RippleField() {
       paintMaterial.uniforms.uPrevious.value = targets[0].texture;
 
       renderer.setRenderTarget(targets[1]);
+      renderer.setScissorTest(false);
       renderer.render(paintScene, camera);
       const swap = targets[0];
       targets[0] = targets[1];
@@ -617,33 +774,52 @@ export function RippleField() {
       glassMaterial.uniforms.uPaint.value = targets[0].texture;
       glassMaterial.uniforms.uTime.value = now * 0.001;
       renderer.setRenderTarget(null);
-      renderer.clear();
+      clearOutput();
+      // Three.js takes scissor coordinates in logical pixels and applies DPR.
+      // Keep the full viewport/UV mapping, restricting only fragment execution.
+      const left = Math.max(0, Math.floor(activeBounds.min.x));
+      const bottom = Math.max(0, Math.floor(activeBounds.min.y));
+      const right = Math.min(viewport.width, Math.ceil(activeBounds.max.x));
+      const top = Math.min(viewport.height, Math.ceil(activeBounds.max.y));
+      renderer.setScissor(left, bottom, Math.max(0, right - left), Math.max(0, top - bottom));
+      renderer.setScissorTest(true);
       renderer.render(outputScene, camera);
+      renderer.setScissorTest(false);
 
       previousPointer.copy(pointer);
       pointerMoved = false;
+      frame = requestAnimationFrame(render);
     };
 
-    resize();
+    syncLayout();
     // Scrollbar appearance can change the canvas width without a window resize.
-    const viewportObserver = new ResizeObserver(() => {
-      const rect = canvas.getBoundingClientRect();
-      if (rect.width !== viewport.width || rect.height !== viewport.height) resize();
-    });
+    const viewportObserver = new ResizeObserver(scheduleLayoutSync);
     viewportObserver.observe(canvas);
-    frame = requestAnimationFrame(render);
-    addEventListener('resize', resize);
+    addEventListener('resize', scheduleLayoutSync);
+    addEventListener('orientationchange', scheduleLayoutSync);
+    document.addEventListener('fullscreenchange', scheduleLayoutSync);
+    visualViewport?.addEventListener('resize', scheduleLayoutSync);
     addEventListener('pointermove', onMove, { passive: true });
     addEventListener('scroll', reset, { passive: true });
     addEventListener('blur', reset);
+    const onVisibilityChange = () => {
+      if (document.hidden) reset();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(layoutSyncFrame);
+      clearTimeout(layoutSyncTimer);
       viewportObserver.disconnect();
-      removeEventListener('resize', resize);
+      removeEventListener('resize', scheduleLayoutSync);
+      removeEventListener('orientationchange', scheduleLayoutSync);
+      document.removeEventListener('fullscreenchange', scheduleLayoutSync);
+      visualViewport?.removeEventListener('resize', scheduleLayoutSync);
       removeEventListener('pointermove', onMove);
       removeEventListener('scroll', reset);
       removeEventListener('blur', reset);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       targets?.forEach((target) => target.dispose());
       geometry.dispose();
       paintMaterial.dispose();
