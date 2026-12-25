@@ -3,6 +3,7 @@
 import { useEffect, type ReactNode } from "react";
 import Lenis from "lenis";
 import { features } from "@/lib/config";
+import { registerLenis } from "@/lib/scroll";
 
 const LENIS_OPTIONS = {
   duration: 1.6,
@@ -25,13 +26,15 @@ export function SmoothScroll({ children }: { children: ReactNode }): ReactNode {
     if (prefersReducedMotion) return;
 
     const lenis = new Lenis(LENIS_OPTIONS);
+    registerLenis(lenis);
 
+    let rafId = 0;
     function raf(time: number) {
       lenis.raf(time);
-      requestAnimationFrame(raf);
+      rafId = requestAnimationFrame(raf);
     }
 
-    requestAnimationFrame(raf);
+    rafId = requestAnimationFrame(raf);
 
     function handleAnchorClick(e: MouseEvent) {
       const target = e.target as HTMLElement;
@@ -51,7 +54,9 @@ export function SmoothScroll({ children }: { children: ReactNode }): ReactNode {
     document.addEventListener("click", handleAnchorClick);
 
     return () => {
+      cancelAnimationFrame(rafId);
       document.removeEventListener("click", handleAnchorClick);
+      registerLenis(null);
       lenis.destroy();
     };
   }, []);

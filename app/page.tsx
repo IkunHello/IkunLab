@@ -2,9 +2,9 @@ import { Footer } from "@/components/footer";
 import { Header } from "@/components/header";
 import { Hero } from "@/components/hero";
 import { PortfolioSection } from "@/components/portfolio-section";
+import { ProjectCurveField } from "@/components/project-curve-field";
+import { ScrollIndicator } from "@/components/scroll-indicator";
 import { SideDotNav } from "@/components/side-dot-nav";
-import { TextReveal } from "@/components/text-reveal";
-import { ThemeSwitch } from "@/components/theme-switch";
 import { createMetadata } from "@/lib/metadata";
 import { PORTFOLIO_CATEGORIES } from "@/lib/portfolio-data";
 import type { Metadata } from "next";
@@ -21,24 +21,15 @@ export default function HomePage(): ReactNode {
   return (
     <>
       <Header />
+      <ProjectCurveField />
+      <ScrollIndicator />
       <SideDotNav />
-      <ThemeSwitch />
 
       <main id="main-content" className="flex-1">
         {/* 首屏 */}
         <Hero />
 
-        {/* 第二屏：保留原工程渐进模糊出现文字动效 */}
-        <section className="relative flex min-h-[68vh] items-center justify-center py-28 md:py-40">
-          <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-            <TextReveal
-              text="从洞察到代码与光影，以下是我的精选作品。"
-              className="text-3xl leading-snug font-medium tracking-tight text-foreground sm:text-5xl md:text-6xl lg:text-[4rem]"
-            />
-          </div>
-        </section>
-
-        {/* 五大作品集板块：整页自上而下展示 */}
+        {/* 五大作品集板块：整页自上而下展示（每板块开头含渐进模糊文字动效） */}
         {PORTFOLIO_CATEGORIES.map((category) => (
           <PortfolioSection key={category.id} category={category} />
         ))}

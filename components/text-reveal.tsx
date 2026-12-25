@@ -27,16 +27,24 @@ function getFactor(position: number, charsTotal: number): number {
   return mid - Math.abs(Math.floor(charsTotal / 2) - position) - 1;
 }
 
+function easeInOutQuad(p: number): number {
+  if (p <= 0) return 0;
+  if (p >= 1) return 1;
+  return p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+}
+
 function Char({
   char,
   charIndex,
   charsTotal,
-  progress,
+  enterProgress,
+  exitProgress,
 }: {
   char: string;
   charIndex: number;
   charsTotal: number;
-  progress: ReturnType<typeof useScroll>["scrollYProgress"];
+  enterProgress: ReturnType<typeof useScroll>["scrollYProgress"];
+  exitProgress: ReturnType<typeof useScroll>["scrollYProgress"];
 }): ReactNode {
   const factor = getFactor(charIndex, charsTotal);
   const mid = Math.ceil(charsTotal / 2);
@@ -53,27 +61,51 @@ function Char({
   const staggerAmount = 0.5;
   const charStartDelay = normalizedPosition * staggerAmount;
 
-  const adjustedProgress = useTransform(progress, (p) => {
+  const enterEased = useTransform(enterProgress, (p) => {
     const start = charStartDelay;
-    const end = 1;
-    const range = end - start;
-    if (range <= 0) return p;
-    return Math.max(0, Math.min(1, (p - start) / range));
+    const range = 1 - start;
+    const adjusted =
+      range <= 0 ? p : Math.max(0, Math.min(1, (p - start) / range));
+    return easeInOutQuad(adjusted);
   });
 
-  const easedProgress = useTransform(adjustedProgress, (p) => {
-    if (p <= 0) return 0;
-    if (p >= 1) return 1;
-    return p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+  const exitEased = useTransform(exitProgress, (p) => {
+    const start = charStartDelay;
+    const range = 1 - start;
+    const adjusted =
+      range <= 0 ? p : Math.max(0, Math.min(1, (p - start) / range));
+    return easeInOutQuad(adjusted);
   });
 
-  const scale = useTransform(easedProgress, [0, 1], [initialScale, 1]);
-  const y = useTransform(easedProgress, [0, 1], [initialY, 0]);
-  const rotate = useTransform(easedProgress, [0, 1], [initialRotation, 0]);
-  const blur = useTransform(easedProgress, [0, 1], [12, 0]);
-  const opacity = useTransform(easedProgress, [0, 1], [0, 1]);
+  const scale = useTransform([enterEased, exitEased], ([en, ex]: number[]) => {
+    const enterAmt = 1 - (en ?? 0);
+    const exitAmt = ex ?? 0;
+    return 1 + (initialScale - 1) * Math.max(enterAmt, exitAmt);
+  });
 
-  const filter = useTransform(blur, (b) => `blur(${b}px)`);
+  const y = useTransform([enterEased, exitEased], ([en, ex]: number[]) => {
+    const enterAmt = 1 - (en ?? 0);
+    const exitAmt = ex ?? 0;
+    return initialY * enterAmt - initialY * exitAmt;
+  });
+
+  const rotate = useTransform([enterEased, exitEased], ([en, ex]: number[]) => {
+    const enterAmt = 1 - (en ?? 0);
+    const exitAmt = ex ?? 0;
+    return initialRotation * enterAmt - initialRotation * exitAmt;
+  });
+
+  const filter = useTransform([enterEased, exitEased], ([en, ex]: number[]) => {
+    const enterAmt = 1 - (en ?? 0);
+    const exitAmt = ex ?? 0;
+    const blur = 12 * Math.max(enterAmt, exitAmt);
+    return `blur(${blur}px)`;
+  });
+
+  const opacity = useTransform(
+    [enterEased, exitEased],
+    ([en, ex]: number[]) => (en ?? 0) * (1 - (ex ?? 0))
+  );
 
   return (
     <motion.span
@@ -98,9 +130,14 @@ export function TextReveal({
 }: TextRevealProps): ReactNode {
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const { scrollYProgress } = useScroll({
+  const { scrollYProgress: enterProgress } = useScroll({
     target: containerRef,
-    offset: ["start 1.4", "start 0.15"],
+    offset: ["start 1.25", "start 0.44"],
+  });
+
+  const { scrollYProgress: exitProgress } = useScroll({
+    target: containerRef,
+    offset: ["start 0.30", "end 0.10"],
   });
 
   const chars = text.split("");
@@ -118,7 +155,8 @@ export function TextReveal({
             char={char}
             charIndex={index}
             charsTotal={charsTotal}
-            progress={scrollYProgress}
+            enterProgress={enterProgress}
+            exitProgress={exitProgress}
           />
         ))}
       </p>

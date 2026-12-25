@@ -1,8 +1,10 @@
 "use client";
 
 import { motion, AnimatePresence } from "motion/react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { PORTFOLIO_CATEGORIES } from "@/lib/portfolio-data";
+import { scrollToY } from "@/lib/scroll";
+import GooeyNav from "./gooey-nav";
 
 interface NavItem {
   id: string;
@@ -12,21 +14,126 @@ interface NavItem {
 }
 
 const navItems: NavItem[] = [
-  { id: "hero", targetId: "hero", label: "首屏" },
+  { id: "hero", targetId: "hero", label: "首页" },
   ...PORTFOLIO_CATEGORIES.map((cat) => ({
     id: cat.id,
-    targetId: cat.projects[0]?.id ?? cat.id,
+    targetId: cat.id,
     label: cat.name,
     shortLabel: cat.shortName,
   })),
+  { id: "contact", targetId: "contact", label: "联系我" },
 ];
+
+const gooeyItems = navItems.map((item) => ({
+  label: item.shortLabel ?? item.label,
+}));
+
+// Tiny offscreen canvas for O(1)-cached luminance sampling of images passing under the navbar
+let sampleCtx: CanvasRenderingContext2D | null = null;
+const luminanceCache = new Map<string, number>();
+
+function getImageBandLuminance(
+  img: HTMLImageElement,
+  relY: number
+): number | null {
+  if (!img.complete || img.naturalWidth === 0 || img.naturalHeight === 0) {
+    return null;
+  }
+  const clampedY = Math.max(0, Math.min(0.999, relY));
+  const bucket = Math.floor(clampedY * 12);
+  const cacheKey = `${img.currentSrc || img.src}#${bucket}`;
+  const cached = luminanceCache.get(cacheKey);
+  if (cached !== undefined) return cached;
+
+  try {
+    if (!sampleCtx) {
+      const canvas = document.createElement("canvas");
+      canvas.width = 16;
+      canvas.height = 4;
+      sampleCtx = canvas.getContext("2d", { willReadFrequently: true });
+    }
+    if (!sampleCtx) return null;
+
+    const sy = Math.floor((bucket / 12) * img.naturalHeight);
+    const sh = Math.max(1, Math.floor(img.naturalHeight / 12));
+    // Sample central 60% horizontally where the centered navbar sits
+    const sx = Math.floor(img.naturalWidth * 0.2);
+    const sw = Math.max(1, Math.floor(img.naturalWidth * 0.6));
+
+    sampleCtx.clearRect(0, 0, 16, 4);
+    sampleCtx.drawImage(img, sx, sy, sw, sh, 0, 0, 16, 4);
+    const data = sampleCtx.getImageData(0, 0, 16, 4).data;
+
+    let totalLuma = 0;
+    let count = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const r = (data[i] ?? 0) / 255;
+      const g = (data[i + 1] ?? 0) / 255;
+      const b = (data[i + 2] ?? 0) / 255;
+      totalLuma += 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      count += 1;
+    }
+    const avgLuma = count > 0 ? totalLuma / count : 0;
+    luminanceCache.set(cacheKey, avgLuma);
+    return avgLuma;
+  } catch {
+    return null;
+  }
+}
 
 export function Header(): ReactNode {
   const [isOpen, setIsOpen] = useState(false);
   const [activeId, setActiveId] = useState<string>("hero");
+  const [navTheme, setNavTheme] = useState<"light" | "dark">("light");
+  const scrollSpyLockUntilRef = useRef(0);
 
   useEffect(() => {
-    const handleScroll = () => {
+    let rafId = 0;
+
+    const detectNavTheme = (): "light" | "dark" => {
+      // Hero top is always light (#f3f3f5) until the rising dark curtain reaches the navbar
+      if (window.scrollY < window.innerHeight * 0.42) {
+        return "light";
+      }
+
+      // Check if a portfolio image is currently passing underneath the navbar center (y ≈ 40px)
+      const navProbeY = 40;
+      const navCenterX = window.innerWidth * 0.5;
+      const images = document.querySelectorAll<HTMLElement>(
+        ".portfolio-curve-image"
+      );
+
+      for (const container of images) {
+        const rect = container.getBoundingClientRect();
+        if (
+          rect.top <= navProbeY + 18 &&
+          rect.bottom >= navProbeY - 18 &&
+          rect.left <= navCenterX &&
+          rect.right >= navCenterX &&
+          rect.height > 0
+        ) {
+          const img = container.querySelector<HTMLImageElement>("img");
+          if (img) {
+            const relY = (navProbeY - rect.top) / rect.height;
+            const luma = getImageBandLuminance(img, relY);
+            if (luma !== null) {
+              return luma > 0.56 ? "light" : "dark";
+            }
+          }
+        }
+      }
+
+      return "dark";
+    };
+
+    const runCheck = () => {
+      rafId = 0;
+      const nextTheme = detectNavTheme();
+      setNavTheme((prev) => (prev === nextTheme ? prev : nextTheme));
+
+      // Skip intermediate activeId updates while a programmatic anchor jump is in flight
+      if (performance.now() < scrollSpyLockUntilRef.current) return;
+
       const probeY = window.innerHeight * 0.35;
       let current = "hero";
 
@@ -39,29 +146,71 @@ export function Header(): ReactNode {
         }
       }
 
+      const contactEl = document.getElementById("contact");
+      if (contactEl) {
+        const cRect = contactEl.getBoundingClientRect();
+        const nearBottom =
+          window.scrollY + window.innerHeight >=
+          document.documentElement.scrollHeight - 40;
+        if (cRect.top <= window.innerHeight * 0.65 || nearBottom) {
+          current = "contact";
+        }
+      }
+
       setActiveId(current);
     };
 
-    handleScroll();
+    const handleScroll = () => {
+      if (!rafId) rafId = requestAnimationFrame(runCheck);
+    };
+
+    const releaseLockOnManualScroll = () => {
+      scrollSpyLockUntilRef.current = 0;
+    };
+
+    runCheck();
     window.addEventListener("scroll", handleScroll, { passive: true });
-    return () => window.removeEventListener("scroll", handleScroll);
+    window.addEventListener("resize", handleScroll, { passive: true });
+    window.addEventListener("wheel", releaseLockOnManualScroll, {
+      passive: true,
+    });
+    window.addEventListener("touchstart", releaseLockOnManualScroll, {
+      passive: true,
+    });
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener("scroll", handleScroll);
+      window.removeEventListener("resize", handleScroll);
+      window.removeEventListener("wheel", releaseLockOnManualScroll);
+      window.removeEventListener("touchstart", releaseLockOnManualScroll);
+    };
   }, []);
 
-  const scrollToTarget = (targetId: string) => {
+  const scrollToTarget = (navId: string, targetId: string) => {
     setIsOpen(false);
+    const durationSec = 0.95;
+    // Lock scroll-spy slightly longer than the fixed scroll duration so GooeyNav jumps directly
+    scrollSpyLockUntilRef.current = performance.now() + durationSec * 1000 + 120;
+    setActiveId(navId);
+
     if (targetId === "hero") {
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      scrollToY(0, durationSec);
       return;
     }
     const el = document.getElementById(targetId);
     if (!el) return;
-    const top = el.getBoundingClientRect().top + window.scrollY - 104;
-    window.scrollTo({ top, behavior: "smooth" });
+    const top = el.getBoundingClientRect().top + window.scrollY - 64;
+    scrollToY(top, durationSec);
   };
+
+  const activeIndex = Math.max(
+    0,
+    navItems.findIndex((item) => item.id === activeId)
+  );
 
   return (
     <>
-      {/* Signature progressive top blur mask from ai-saas */}
+      {/* Signature progressive top blur mask */}
       <div
         className="pointer-events-none fixed top-0 left-0 z-40 h-28 w-full"
         style={{
@@ -82,56 +231,29 @@ export function Header(): ReactNode {
         animate={{ y: 0, opacity: 1, filter: "blur(0px)" }}
         transition={{ duration: 0.6, ease: [0.25, 0.46, 0.45, 0.94] }}
       >
-        <div className="mx-auto flex h-20 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-          <button
-            type="button"
-            onClick={() => scrollToTarget("hero")}
-            className="focus-ring flex cursor-pointer items-center gap-2.5 rounded-full border border-foreground/10 bg-background/55 px-3.5 py-1.5 backdrop-blur-md transition-colors hover:bg-background/80"
-            aria-label="返回首屏"
-          >
-            <span className="h-2 w-2 rounded-full bg-accent shadow-[0_0_10px_rgba(99,102,241,0.9)]" />
-            <span className="text-sm font-semibold tracking-tight text-foreground">
-              IkunLab
-            </span>
-            <span className="hidden font-mono text-[11px] text-muted-foreground sm:inline">
-              PORTFOLIO
-            </span>
-          </button>
-
-          <nav
-            className="hidden items-center gap-1 rounded-full border border-foreground/10 bg-background/55 p-1.5 backdrop-blur-md lg:flex"
-            aria-label="作品集板块导航"
-          >
-            {navItems.map((item) => {
-              const isActive = activeId === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => scrollToTarget(item.targetId)}
-                  className={`focus-ring relative cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors xl:text-sm ${
-                    isActive
-                      ? "text-white"
-                      : "text-foreground/70 hover:text-foreground"
-                  }`}
-                >
-                  {isActive && (
-                    <motion.span
-                      layoutId="top-nav-active-pill"
-                      className="absolute inset-0 -z-10 rounded-full bg-accent shadow-[0_0_20px_rgba(99,102,241,0.45)]"
-                      transition={{
-                        type: "spring",
-                        stiffness: 380,
-                        damping: 32,
-                      }}
-                    />
-                  )}
-                  <span className="xl:hidden">{item.shortLabel ?? item.label}</span>
-                  <span className="hidden xl:inline">{item.label}</span>
-                </button>
-              );
-            })}
-          </nav>
+        <div className="mx-auto flex h-20 max-w-7xl items-center justify-end px-4 sm:px-6 lg:justify-center lg:px-8">
+          <div className="hidden lg:block">
+            <GooeyNav
+              items={gooeyItems}
+              initialActiveIndex={0}
+              activeIndex={activeIndex}
+              theme={navTheme}
+              size="md"
+              frame={false}
+              particleCount={15}
+              spread={56}
+              animationTime={600}
+              timeVariance={300}
+              gooeyness={0.5}
+              wobble={0.5}
+              hoverEffect
+              onChange={(index) => {
+                const target = navItems[index];
+                if (!target) return;
+                scrollToTarget(target.id, target.targetId);
+              }}
+            />
+          </div>
 
           {/* Mobile menu toggle */}
           <button
@@ -175,7 +297,7 @@ export function Header(): ReactNode {
                   <motion.button
                     key={item.id}
                     type="button"
-                    onClick={() => scrollToTarget(item.targetId)}
+                    onClick={() => scrollToTarget(item.id, item.targetId)}
                     initial={{ opacity: 0, x: -32, filter: "blur(10px)" }}
                     animate={{ opacity: 1, x: 0, filter: "blur(0px)" }}
                     transition={{
@@ -185,8 +307,8 @@ export function Header(): ReactNode {
                     }}
                     className={`focus-ring block cursor-pointer text-left text-3xl font-medium transition-colors sm:text-4xl ${
                       isActive
-                        ? "text-accent-light"
-                        : "text-foreground/80 hover:text-foreground"
+                        ? "text-foreground"
+                        : "text-foreground/45 hover:text-foreground"
                     }`}
                   >
                     {item.label}

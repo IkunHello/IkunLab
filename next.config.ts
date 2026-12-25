@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  output: "export",
+  devIndicators: false,
   // Disable source maps in production to protect code
   productionBrowserSourceMaps: false,
   // Remove console.log in production
@@ -8,6 +10,7 @@ const nextConfig: NextConfig = {
     removeConsole: process.env.NODE_ENV === "production",
   },
   images: {
+    unoptimized: true,
     remotePatterns: [
       {
         protocol: "https",
