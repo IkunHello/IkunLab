@@ -1,6 +1,9 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { MediaPreview } from "./media-preview";
+import { PortfolioVideo } from "./portfolio-video";
+import { portfolioAspectRatio } from "@/lib/portfolio-ratios";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 interface PortfolioImageCardProps {
   src: string;
@@ -14,8 +17,16 @@ export function PortfolioImageCard({
   aspectClassName = "aspect-[16/10]",
 }: PortfolioImageCardProps): ReactNode {
   const cardRef = useRef<HTMLDivElement>(null);
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const bgVideoRef = useRef<HTMLVideoElement>(null);
+  const [preview, setPreview] = useState<{
+    video: HTMLVideoElement | null;
+  } | null>(null);
+  const openPreview = () =>
+    setPreview({
+      video:
+        cardRef.current?.querySelector<HTMLVideoElement>("video[aria-label]") ??
+        null,
+    });
+  const lastTap = useRef<{ time: number; x: number; y: number } | null>(null);
   const isVideo = /\.(mp4|webm|mov)(\?.*)?$/i.test(src);
   const isPortraitVideo = /\.portrait\.(mp4|webm|mov)(\?.*)?$/i.test(src);
   const isAnimatedMedia = /\.(gif|anim\.webp)(\?.*)?$/i.test(src);
@@ -30,23 +41,8 @@ export function PortfolioImageCard({
         if (entry.isIntersecting) {
           card.classList.add("in-view", "visual-in-view");
           window.dispatchEvent(new Event("portfolio-card-reveal"));
-          if (videoRef.current) {
-            videoRef.current.play().catch(() => {});
-          }
-          if (bgVideoRef.current) {
-            if (videoRef.current) {
-              bgVideoRef.current.currentTime = videoRef.current.currentTime;
-            }
-            bgVideoRef.current.play().catch(() => {});
-          }
         } else {
           card.classList.remove("visual-in-view");
-          if (videoRef.current) {
-            videoRef.current.pause();
-          }
-          if (bgVideoRef.current) {
-            bgVideoRef.current.pause();
-          }
         }
       },
       { threshold: 0, rootMargin: "40px 0px" }
@@ -56,76 +52,73 @@ export function PortfolioImageCard({
     return () => observer.disconnect();
   }, []);
 
-  const syncBackgroundVideo = () => {
-    const fg = videoRef.current;
-    const bg = bgVideoRef.current;
-    if (!fg || !bg) return;
-    if (Math.abs(bg.currentTime - fg.currentTime) > 0.15) {
-      bg.currentTime = fg.currentTime;
-    }
-  };
-
   return (
-    <div ref={cardRef} className="portfolio-curve-card w-full">
+    <>
       <div
-        className={`${isVideo || isAnimatedMedia ? "portfolio-gif-image" : "portfolio-curve-image"} relative w-full overflow-hidden rounded-none ${isPortraitVideo ? aspectClassName : ""}`}
+        ref={cardRef}
+        className="portfolio-curve-card relative w-full cursor-zoom-in touch-manipulation select-none"
+        title="双击查看高清预览"
+        onDoubleClick={(event) => {
+          if (!(event.target as Element).closest("button")) openPreview();
+        }}
+        onClick={(event) => {
+          if ((event.target as Element).closest("button")) return;
+          const { timeStamp: time, clientX: x, clientY: y } = event;
+          const previous = lastTap.current;
+          if (
+            previous &&
+            time - previous.time < 350 &&
+            Math.hypot(x - previous.x, y - previous.y) < 32
+          ) {
+            lastTap.current = null;
+            openPreview();
+          } else {
+            lastTap.current = { time, x, y };
+          }
+        }}
       >
-        {isPortraitVideo ? (
-          <div className="relative flex h-full w-full items-center justify-center overflow-hidden bg-black">
-            {/* Blurred ambient background video synced with foreground */}
-            <video
-              ref={bgVideoRef}
+        <div
+          className={`${isVideo || isAnimatedMedia ? "portfolio-gif-image" : "portfolio-curve-image"} relative w-full overflow-hidden rounded-none ${isPortraitVideo ? aspectClassName : ""}`}
+        >
+          {isVideo ? (
+            <PortfolioVideo
+              key={src}
               src={src}
-              autoPlay
-              loop
-              muted
-              playsInline
-              preload="metadata"
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover blur-2xl brightness-[0.45] saturate-125"
+              alt={alt}
+              portrait={isPortraitVideo}
             />
-            {/* Centered sharp portrait video */}
-            <video
-              ref={videoRef}
+          ) : (
+            <img
               src={src}
-              autoPlay
-              loop
-              muted
-              playsInline
-              preload="metadata"
-              aria-label={alt}
-              onTimeUpdate={syncBackgroundVideo}
-              className="relative z-10 block h-full w-auto max-w-full object-contain shadow-2xl"
+              alt={alt}
+              loading="lazy"
+              decoding="async"
+              onLoad={() =>
+                window.dispatchEvent(new Event("portfolio-card-reveal"))
+              }
+              style={{ aspectRatio: portfolioAspectRatio(src) }}
+              className="block h-auto w-full"
             />
-          </div>
-        ) : isVideo ? (
-          <video
-            ref={videoRef}
-            src={src}
-            autoPlay
-            loop
-            muted
-            playsInline
-            preload="metadata"
-            aria-label={alt}
-            onLoadedMetadata={() =>
-              window.dispatchEvent(new Event("portfolio-card-reveal"))
-            }
-            className="block h-auto w-full"
-          />
-        ) : (
-          <img
-            src={src}
-            alt={alt}
-            loading="lazy"
-            decoding="async"
-            onLoad={() =>
-              window.dispatchEvent(new Event("portfolio-card-reveal"))
-            }
-            className="block h-auto w-full"
-          />
-        )}
+          )}
+        </div>
+        <button
+          type="button"
+          aria-label={`高清预览 ${alt}`}
+          aria-haspopup="dialog"
+          className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:top-4 focus-visible:right-4 focus-visible:rounded-full focus-visible:bg-black/80 focus-visible:px-4 focus-visible:py-2 focus-visible:text-white"
+          onClick={openPreview}
+        >
+          高清预览
+        </button>
       </div>
-    </div>
+      {preview && (
+        <MediaPreview
+          src={src}
+          alt={alt}
+          inlineVideo={preview.video}
+          onDismiss={() => setPreview(null)}
+        />
+      )}
+    </>
   );
 }

@@ -78,6 +78,7 @@
 }
 
 .gooey-nav__item {
+  position: relative;
   display: flex;
 }
 

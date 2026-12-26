@@ -26,6 +26,8 @@ export interface PortfolioCategory {
   projects: PortfolioProject[];
 }
 
+export const VOICE_DEMO_SRC = "/img/indie-commercial/avatar-voice.hd.mp4";
+
 export const PORTFOLIO_CATEGORIES: PortfolioCategory[] = [
   {
     id: "ux-growth",
@@ -124,7 +126,7 @@ export const PORTFOLIO_CATEGORIES: PortfolioCategory[] = [
           "/img/ux-other/04.webp",
           "/img/ux-other/05.webp",
           "/img/ux-other/06.webp",
-          "/img/ux-other/jdl-demo.mp4",
+          "/img/ux-other/jdl-demo.gif",
           "/img/ux-other/07.webp",
           "/img/ux-other/08.webp",
         ],
@@ -259,6 +261,36 @@ export const PORTFOLIO_CATEGORIES: PortfolioCategory[] = [
         aspect: "video",
         artboardCount: 3,
       },
+      {
+        id: "indie-2",
+        title: "自研参数化建模工具(早期非AI)",
+        subtitle: "充电场站建模演示 · 车棚立柱自适应、充电设备切换与灯光调节",
+        role: "独立开发者",
+        year: "2025",
+        tags: ["UE5", "参数化建模", "工具开发"],
+        summary: "通过参数配置生成充电场站模型，并实时调整车棚、设备和辅助设施。",
+        highlights: [
+          "切换车棚造型，自动调整立柱布局",
+          "一键切换充电桩、整流和储能模型",
+        ],
+        image: "/img/indie-commercial/parametric.hd.mp4",
+        aspect: "video",
+        artboardCount: 1,
+      },
+      {
+        id: "indie-3",
+        title: "AI语音数字人(内部竞赛作品)",
+        subtitle: "StarHuman · 待机状态与语音交互演示",
+        role: "独立开发者",
+        year: "",
+        tags: ["AI数字人", "语音交互", "内部竞赛"],
+        summary: "展示 StarHuman 数字人的待机表现与语音交互过程。",
+        highlights: ["待机状态", "语音交互"],
+        image: "/img/indie-commercial/avatar-idle.hd.mp4",
+        secondaryImages: [VOICE_DEMO_SRC],
+        aspect: "video",
+        artboardCount: 2,
+      },
     ],
   },
   {
@@ -379,9 +411,9 @@ export const PORTFOLIO_CATEGORIES: PortfolioCategory[] = [
         image: "/img/digital-twin/12.webp",
         secondaryImages: [
           "/img/digital-twin/viz-ui/1.mp4",
-          "/img/digital-twin/viz-ui/2.mp4",
+          "/img/digital-twin/viz-ui/2.anim.webp",
           "/img/digital-twin/viz-ui/3.mp4",
-          "/img/digital-twin/viz-ui/4.mp4",
+          "/img/digital-twin/viz-ui/4.anim.webp",
           "/img/digital-twin/viz-ui/6.webp",
           "/img/digital-twin/viz-ui/7.webp",
           "/img/digital-twin/viz-ui/8.webp",

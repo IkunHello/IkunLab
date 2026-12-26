@@ -44,9 +44,20 @@
 
 html {
   color-scheme: light;
-  scroll-behavior: smooth;
   overflow-x: hidden;
   scrollbar-width: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  /* Align the click point with the raised wing tip. */
+  html,
+  .portfolio-curve-card {
+    cursor: url("/ikun-cursor.png") 1 1, auto;
+    cursor: image-set(
+      url("/ikun-cursor.png") 1x,
+      url("/ikun-cursor@2x.png") 2x
+    ) 1 1, auto;
+  }
 }
 
 html::-webkit-scrollbar,
@@ -61,6 +72,14 @@ html.dark {
 html,
 body {
   overscroll-behavior-x: none;
+}
+
+img,
+video,
+canvas,
+.portfolio-curve-card {
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
 }
 
 ::selection {
@@ -151,29 +170,41 @@ textarea:focus-visible {
 }
 
 .scroll-indicator {
-  --track-height: 182px;
+  --track-height: clamp(240px, 38vh, 380px);
   --thumb-height: 40px;
   position: fixed;
   z-index: 62;
   top: 50%;
   right: 30px;
   width: 5px;
-  height: var(--track-height);
+  height: min(var(--track-height), 70vh);
   border-radius: 999px;
   background: rgba(11, 11, 13, 0.14);
   opacity: 0;
-  transform: translateY(-50%) scaleY(0.96);
-  transform-origin: center;
-  pointer-events: none;
+  transform: translateY(-50%);
+  touch-action: none;
+  user-select: none;
+  cursor: pointer;
   transition:
     opacity 0.36s ease,
-    transform 0.36s cubic-bezier(0.2, 0.7, 0.2, 1),
     background-color 0.25s ease;
 }
 
-.scroll-indicator.is-visible {
+.scroll-indicator::before {
+  content: "";
+  position: absolute;
+  inset: 0 -9px;
+}
+
+.scroll-indicator.is-visible,
+.scroll-indicator:hover,
+.scroll-indicator.is-dragging {
   opacity: 1;
-  transform: translateY(-50%) scaleY(1);
+  transition-duration: 0.1s, 0.25s;
+}
+
+.scroll-indicator.is-dragging {
+  cursor: grabbing;
 }
 
 .scroll-indicator span {
@@ -184,9 +215,8 @@ textarea:focus-visible {
   border-radius: 999px;
   background: #111113;
   transform: translate3d(0, var(--scroll-y, 0px), 0);
-  transition:
-    transform 0.08s linear,
-    background-color 0.25s ease;
+  pointer-events: none;
+  transition: background-color 0.25s ease;
 }
 
 .scroll-indicator.is-dark {
@@ -199,7 +229,7 @@ textarea:focus-visible {
 
 @media (max-width: 760px) {
   .scroll-indicator {
-    --track-height: 138px;
+    --track-height: clamp(180px, 30vh, 260px);
     --thumb-height: 32px;
     right: 9px;
     width: 4px;
@@ -217,6 +247,11 @@ textarea:focus-visible {
   height: 100%;
   z-index: 25;
   pointer-events: none;
+}
+
+html:has(#mobile-navigation),
+html:has(dialog.media-preview[open]) {
+  overflow: hidden;
 }
 
 .portfolio-curve-card {

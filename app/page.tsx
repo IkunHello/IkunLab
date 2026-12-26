@@ -5,17 +5,8 @@ import { PortfolioSection } from "@/components/portfolio-section";
 import { ProjectCurveField } from "@/components/project-curve-field";
 import { ScrollIndicator } from "@/components/scroll-indicator";
 import { SideDotNav } from "@/components/side-dot-nav";
-import { createMetadata } from "@/lib/metadata";
 import { PORTFOLIO_CATEGORIES } from "@/lib/portfolio-data";
-import type { Metadata } from "next";
 import type { ReactNode } from "react";
-
-export const metadata: Metadata = createMetadata({
-  title: "IkunLab — 个人作品集 | UX · AI设计工程 · 独立开发 · 数字孪生 · 3D视觉",
-  description:
-    "跨界于用户体验与增长、AI设计工程、独立开发与商业化落地、全栈数字孪生及3D美术视觉的精选作品集。",
-  path: "/",
-});
 
 export default function HomePage(): ReactNode {
   return (

@@ -19,6 +19,7 @@ export interface GooeyNavItem {
   label?: string;
   href?: string;
   icon?: ReactNode;
+  submenu?: ReactNode;
 }
 
 export interface GooeyNavProps {
@@ -329,6 +330,7 @@ const GooeyNav = ({
   className = "",
   style,
 }: GooeyNavProps) => {
+  const [openIndex, setOpenIndex] = useState<number | null>(null);
   const [innerIndex, setInnerIndex] = useState(initialActiveIndex);
   const current = Math.min(
     Math.max(0, activeIndex ?? innerIndex),
@@ -938,11 +940,18 @@ const GooeyNav = ({
       }
       const shared = {
         className: "gooey-nav__link",
+        "aria-expanded": item.submenu ? openIndex === index : undefined,
+        onFocus: (event: React.FocusEvent<HTMLElement>) => {
+          if (item.submenu && event.currentTarget.matches(":focus-visible")) {
+            setOpenIndex(index);
+          }
+        },
         "aria-current": (index === current ? "page" : undefined) as
           | "page"
           | undefined,
         onClick: (event: MouseEvent<HTMLElement>) => {
           if (!item.href || item.href === "#") event.preventDefault();
+          setOpenIndex(null);
           select(index);
         },
       };
@@ -950,6 +959,19 @@ const GooeyNav = ({
         <li
           key={index}
           className="gooey-nav__item"
+          onMouseEnter={() => setOpenIndex(item.submenu ? index : null)}
+          onMouseLeave={() => setOpenIndex(null)}
+          onBlur={(event) => {
+            if (openIndex === index && !event.currentTarget.contains(event.relatedTarget)) {
+              setOpenIndex(null);
+            }
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && openIndex === index) {
+              event.currentTarget.querySelector<HTMLElement>(".gooey-nav__link")?.focus();
+              setOpenIndex(null);
+            }
+          }}
           data-gooey-index={index}
           data-active={index === current ? "" : undefined}
         >
@@ -961,6 +983,12 @@ const GooeyNav = ({
             <button type="button" {...shared}>
               {content}
             </button>
+          )}
+          {openIndex === index && item.submenu && (
+            <div className="absolute top-full left-1/2 z-10 -translate-x-1/2 pt-2.5"
+              onClick={() => setOpenIndex(null)}>
+              {item.submenu}
+            </div>
           )}
         </li>
       );

@@ -7,6 +7,15 @@ export function registerLenis(instance: Lenis | null): void {
   lenisInstance = instance;
 }
 
+export function jumpToY(top: number): void {
+  cancelAnimationFrame(fallbackRaf);
+  if (lenisInstance) {
+    lenisInstance.scrollTo(top, { immediate: true });
+  } else {
+    window.scrollTo({ top, behavior: "instant" });
+  }
+}
+
 /**
  * Smoothly scrolls to a target Y coordinate in a fixed duration with ease-in-out.
  */

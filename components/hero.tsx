@@ -80,7 +80,7 @@ export function Hero(): ReactNode {
         </motion.h1>
 
         <motion.p
-          className="mt-4 text-xs tracking-[0.04em] text-[#18181b]/70 sm:text-sm md:text-[15px]"
+          className="mt-4 text-[13px] leading-relaxed tracking-[0.02em] text-[#18181b]/70 sm:text-sm sm:tracking-[0.04em] md:text-[15px]"
           initial={{ opacity: 0, y: 14, filter: "blur(6px)" }}
           animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
           transition={{
@@ -89,7 +89,13 @@ export function Hero(): ReactNode {
             ease: [0.25, 0.46, 0.45, 0.94],
           }}
         >
-          AI设计工程师 · 体验设计师 · 远古时期独立开发者 · 3D技术美术
+          <span className="block text-[clamp(12px,3.6vw,14px)] font-medium text-[#18181b]/90 md:text-[15px]">
+            AI设计工程师 · 体验设计师 · 远古时期独立开发者.
+          </span>
+          <span className="mt-1.5 block">
+            具备从产品定义、体验设计<br className="sm:hidden" />
+            到独立开发与商业化的完整能力与经验。
+          </span>
         </motion.p>
 
         <motion.div

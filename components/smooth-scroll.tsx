@@ -6,12 +6,11 @@ import { features } from "@/lib/config";
 import { registerLenis } from "@/lib/scroll";
 
 const LENIS_OPTIONS = {
-  duration: 1.6,
-  easing: (t: number) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
+  lerp: 0.2,
   orientation: "vertical" as const,
   gestureOrientation: "vertical" as const,
   smoothWheel: true,
-  wheelMultiplier: 1,
+  wheelMultiplier: 1.15,
   touchMultiplier: 2,
 };
 

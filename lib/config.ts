@@ -8,12 +8,12 @@
  */
 
 export const siteConfig = {
-  name: "Nexus AI",
-  tagline: "The AI Platform for Modern Teams",
+  name: "IkunLab - 作品集",
+  tagline: "IkunLab",
   description:
-    "Build, deploy, and scale AI-powered applications with enterprise-grade infrastructure. From ideation to production in minutes.",
-  url: "https://nexus-ai.com",
-  twitter: "@nexusai",
+    "跨界于用户体验与增长、AI设计工程、独立开发与商业化落地、全栈数字孪生及3D美术视觉的精选作品集。",
+  url: "https://ikunlab.com",
+  creator: "Ikun",
 
   nav: {
     cta: {

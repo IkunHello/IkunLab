@@ -1,9 +1,9 @@
 "use client";
 
 import { motion, AnimatePresence } from "motion/react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { PORTFOLIO_CATEGORIES } from "@/lib/portfolio-data";
-import { scrollToY } from "@/lib/scroll";
+import { jumpToY, scrollToY } from "@/lib/scroll";
 import { AudioToggle } from "./audio-toggle";
 import GooeyNav from "./gooey-nav";
 
@@ -12,6 +12,7 @@ interface NavItem {
   targetId: string;
   label: string;
   shortLabel?: string;
+  projects?: (typeof PORTFOLIO_CATEGORIES)[number]["projects"];
 }
 
 const navItems: NavItem[] = [
@@ -21,13 +22,21 @@ const navItems: NavItem[] = [
     targetId: cat.id,
     label: cat.name,
     shortLabel: cat.shortName,
+    projects: cat.projects,
   })),
   { id: "contact", targetId: "contact", label: "联系我" },
 ];
 
-const gooeyItems = navItems.map((item) => ({
-  label: item.shortLabel ?? item.label,
-}));
+const mobileLabels: Record<string, string> = {
+  "ai-design-engineering": "AI 设计工程",
+  "3d-visual": "3D 视觉",
+  "ux-growth-1": "星星充电 V2G",
+  "ux-growth-2": "海外 EMS 能源管理平台",
+  "ux-growth-3": "其他体验增长项目",
+  "indie-1": "独立开发工具与商业化",
+  "indie-2": "自研参数化建模工具",
+  "indie-3": "AI 语音数字人",
+};
 
 // Tiny offscreen canvas for O(1)-cached luminance sampling of images passing under the navbar
 let sampleCtx: CanvasRenderingContext2D | null = null;
@@ -84,6 +93,27 @@ function getImageBandLuminance(
 
 export function Header(): ReactNode {
   const [isOpen, setIsOpen] = useState(false);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const desktop = window.matchMedia("(min-width: 64rem)");
+    const close = () => setIsOpen(false);
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        close();
+        menuButton.current?.focus();
+      }
+    };
+    desktop.addEventListener("change", close);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      desktop.removeEventListener("change", close);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [isOpen]);
+  const [activeProject, setActiveProject] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<string>("hero");
   const [navTheme, setNavTheme] = useState<"light" | "dark">("light");
   const [audioTheme, setAudioTheme] = useState<"light" | "dark">("light");
@@ -161,6 +191,15 @@ export function Header(): ReactNode {
       }
 
       setActiveId(current);
+      const category = PORTFOLIO_CATEGORIES.find((cat) => cat.id === current);
+      let projectId = null;
+      for (const project of category?.projects ?? []) {
+        const article = document.getElementById(project.id);
+        if (article && article.getBoundingClientRect().top <= Math.max(probeY, 115)) {
+          projectId = project.id;
+        }
+      }
+      setActiveProject(projectId);
     };
 
     const handleScroll = () => {
@@ -189,9 +228,11 @@ export function Header(): ReactNode {
     };
   }, []);
 
-  const scrollToTarget = (navId: string, targetId: string) => {
+  const scrollToTarget = useCallback((navId: string, targetId: string) => {
     setIsOpen(false);
-    const durationSec = 0.95;
+    const isProject = navId !== targetId;
+    setActiveProject(isProject ? targetId : null);
+    const durationSec = isProject ? 0.55 : 0.95;
     // Lock scroll-spy slightly longer than the fixed scroll duration so GooeyNav jumps directly
     scrollSpyLockUntilRef.current = performance.now() + durationSec * 1000 + 120;
     setActiveId(navId);
@@ -202,9 +243,35 @@ export function Header(): ReactNode {
     }
     const el = document.getElementById(targetId);
     if (!el) return;
-    const top = el.getBoundingClientRect().top + window.scrollY - 64;
+    const top = el.getBoundingClientRect().top + window.scrollY - (isProject ? 112 : 64);
     scrollToY(top, durationSec);
-  };
+  }, []);
+
+  const gooeyItems = navItems.map((item) => ({
+    label: item.shortLabel ?? item.label,
+    submenu: item.projects && (
+      <motion.div
+        initial={{ opacity: 0, y: -4 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.15 }}
+        role="group"
+        aria-label={`${item.shortLabel}作品`}
+        className="grid w-max min-w-56 gap-0.5 rounded-[22px] border border-white/50 bg-white/70 p-1.5 text-[12px] text-black shadow-[0_8px_32px_rgba(0,0,0,0.12)] backdrop-blur-xl"
+      >
+        {item.projects.map((project) => (
+          <button
+            key={project.id}
+            type="button"
+            aria-current={activeProject === project.id ? "location" : undefined}
+            onClick={() => scrollToTarget(item.id, project.id)}
+            className="cursor-pointer rounded-2xl px-4 py-2.5 text-left whitespace-nowrap transition-colors hover:bg-white/65 focus-visible:bg-white aria-[current=location]:bg-white aria-[current=location]:font-bold"
+          >
+            {project.title}
+          </button>
+        ))}
+      </motion.div>
+    ),
+  }));
 
   const activeIndex = Math.max(
     0,
@@ -229,15 +296,15 @@ export function Header(): ReactNode {
 
       {/* Persistent top navigation bar */}
       <motion.header
-        className="fixed top-0 z-50 w-full"
-        initial={{ y: -20, opacity: 0, filter: "blur(10px)" }}
-        animate={{ y: 0, opacity: 1, filter: "blur(0px)" }}
+        className="fixed top-0 z-[70] w-full"
+        initial={{ y: -20, opacity: 0 }}
+        animate={{ y: 0, opacity: 1 }}
         transition={{ duration: 0.6, ease: [0.25, 0.46, 0.45, 0.94] }}
       >
         <div className="relative flex h-20 w-full items-center justify-end px-4 sm:px-6 lg:justify-center lg:px-8">
           {/* Top-left ambient audio toggle */}
           <div className="absolute top-1/2 left-4 -translate-y-1/2 sm:left-6 lg:left-8">
-            <AudioToggle theme={audioTheme} />
+            <AudioToggle theme={isOpen ? "dark" : audioTheme} />
           </div>
 
           <div className="hidden lg:block">
@@ -266,7 +333,15 @@ export function Header(): ReactNode {
           {/* Mobile menu toggle */}
           <button
             type="button"
-            onClick={() => setIsOpen((v) => !v)}
+            ref={menuButton}
+            aria-controls={isOpen ? "mobile-navigation" : undefined}
+            onClick={() => {
+              if (!isOpen) {
+                jumpToY(window.scrollY);
+                setExpanded(activeId === "hero" ? "ux-growth" : activeId);
+              }
+              setIsOpen(!isOpen);
+            }}
             className="focus-ring relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-foreground/10 bg-background/60 backdrop-blur-md lg:hidden"
             aria-label={isOpen ? "关闭导航菜单" : "打开导航菜单"}
             aria-expanded={isOpen}
@@ -293,34 +368,64 @@ export function Header(): ReactNode {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
-            className="fixed inset-0 z-40 bg-background/95 backdrop-blur-xl lg:hidden"
+            data-lenis-prevent
+            className="fixed inset-0 z-[65] overflow-y-auto overscroll-contain bg-background/95 backdrop-blur-xl lg:hidden"
           >
             <nav
-              className="mx-auto flex h-full max-w-7xl flex-col items-start gap-5 px-6 pt-28"
+              id="mobile-navigation"
+              className="mx-auto max-w-xl px-6 pt-24 pb-[max(2rem,env(safe-area-inset-bottom))] sm:px-8"
               aria-label="移动端板块导航"
             >
-              {navItems.map((item, index) => {
-                const isActive = activeId === item.id;
+              {navItems.map((item) => {
+                const open = expanded === item.id && !!item.projects;
+                const active = activeId === item.id;
+                const panelId = `mobile-projects-${item.id}`;
                 return (
-                  <motion.button
-                    key={item.id}
-                    type="button"
-                    onClick={() => scrollToTarget(item.id, item.targetId)}
-                    initial={{ opacity: 0, x: -32, filter: "blur(10px)" }}
-                    animate={{ opacity: 1, x: 0, filter: "blur(0px)" }}
-                    transition={{
-                      duration: 0.35,
-                      delay: 0.04 + index * 0.06,
-                      ease: [0.25, 0.46, 0.45, 0.94],
-                    }}
-                    className={`focus-ring block cursor-pointer text-left text-3xl font-medium transition-colors sm:text-4xl ${
-                      isActive
-                        ? "text-foreground"
-                        : "text-foreground/45 hover:text-foreground"
-                    }`}
-                  >
-                    {item.label}
-                  </motion.button>
+                  <div key={item.id}>
+                    <button
+                      type="button"
+                      aria-expanded={item.projects ? open : undefined}
+                      aria-controls={item.projects ? panelId : undefined}
+                      aria-current={active ? "location" : undefined}
+                      onClick={() => {
+                        if (item.projects) setExpanded(open ? null : item.id);
+                        else scrollToTarget(item.id, item.targetId);
+                      }}
+                      className={`focus-ring flex min-h-14 w-full cursor-pointer items-center justify-between text-left text-2xl font-medium tracking-tight transition-colors sm:min-h-16 sm:text-3xl ${active || open ? "text-foreground" : "text-foreground/65"}`}
+                    >
+                      {mobileLabels[item.id] ?? item.shortLabel ?? item.label}
+                      {item.projects && (
+                        <span aria-hidden="true" className="relative mr-1 grid size-5 place-items-center">
+                          <span className="absolute h-[1.5px] w-4 rounded-full bg-current" />
+                          <span className={`absolute h-[1.5px] w-4 rounded-full bg-current transition-transform duration-200 motion-reduce:transition-none ${open ? "" : "rotate-90"}`} />
+                        </span>
+                      )}
+                    </button>
+                    {item.projects && (
+                      <div
+                        id={panelId}
+                        inert={!open}
+                        className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none ${open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`}
+                      >
+                        <div className="min-h-0 overflow-hidden">
+                          <ul className="mb-2 ml-1 border-l border-white/15 pl-3">
+                            {item.projects.map((project) => (
+                              <li key={project.id}>
+                                <button
+                                  type="button"
+                                  aria-current={activeProject === project.id ? "location" : undefined}
+                                  onClick={() => scrollToTarget(item.id, project.id)}
+                                  className="focus-ring min-h-11 w-full cursor-pointer rounded-xl px-3 py-2 text-left text-[15px] text-white/75 active:bg-white/10 aria-[current=location]:bg-white aria-[current=location]:font-semibold aria-[current=location]:text-black"
+                                >
+                                  {mobileLabels[project.id] ?? project.title}
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 );
               })}
             </nav>

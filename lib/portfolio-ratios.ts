@@ -1,0 +1,42 @@
+// Reserve space before lazy media loads. Most portfolio boards are 16:9.
+const ratios: Record<string, string> = {
+  "/img/indie-commercial/parametric.hd.mp4": "2008 / 1080",
+  "/img/digital-twin/wenyucheng/2.mp4": "1920 / 988",
+  "/img/digital-twin/wenyucheng/3.webp": "1280 / 496",
+  "/img/digital-twin/wenyucheng/4.webp": "1280 / 496",
+  "/img/digital-twin/wenyucheng/5.webp": "1280 / 477",
+  "/img/digital-twin/wenyucheng/6.webp": "1280 / 468",
+  "/img/digital-twin/wenyucheng/7.webp": "1280 / 468",
+  "/img/digital-twin/wenyucheng/8.webp": "1280 / 472",
+  "/img/digital-twin/wenyucheng/9.webp": "1280 / 474",
+  "/img/digital-twin/wenyucheng/10.webp": "1280 / 474",
+  "/img/digital-twin/kanghua/01.webp": "1920 / 1076",
+  "/img/digital-twin/kanghua/02.webp": "1920 / 1076",
+  "/img/digital-twin/kanghua/03.webp": "1280 / 613",
+  "/img/digital-twin/kanghua/04.webp": "1280 / 599",
+  "/img/digital-twin/other-02.webp": "1280 / 617",
+  "/img/digital-twin/other-03.webp": "1280 / 652",
+  "/img/digital-twin/other-04.webp": "1280 / 617",
+  "/img/digital-twin/other-05.webp": "1280 / 647",
+  "/img/digital-twin/other-06.webp": "1280 / 504",
+  "/img/digital-twin/other-07.webp": "1280 / 522",
+  "/img/digital-twin/other-08.webp": "1280 / 520",
+  "/img/digital-twin/other-09.webp": "1280 / 630",
+  "/img/digital-twin/other-10.webp": "1920 / 1075",
+  "/img/digital-twin/other-12.webp": "1920 / 1091",
+  "/img/digital-twin/other-15.webp": "1673 / 621",
+  "/img/digital-twin/other-16.webp": "2000 / 929",
+  "/img/digital-twin/other-17.webp": "2000 / 933",
+  "/img/digital-twin/viz-ui/6.webp": "1280 / 576",
+  "/img/digital-twin/viz-ui/7.webp": "1280 / 681",
+  "/img/digital-twin/viz-ui/8.webp": "1280 / 437",
+  "/img/3d-visual/05-a.webp": "1280 / 532",
+  "/img/3d-visual/05-b.webp": "1920 / 864",
+  "/img/3d-visual/06.webp": "1920 / 864",
+  "/img/3d-visual/07.webp": "1920 / 864",
+  "/img/3d-visual/08.webp": "1280 / 569",
+};
+
+export function portfolioAspectRatio(src: string): string {
+  return `auto ${ratios[src] ?? "16 / 9"}`;
+}

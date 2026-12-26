@@ -1,29 +1,15 @@
 import type { Metadata } from "next";
 
+import { siteConfig as site } from "@/lib/config";
+
 export const siteConfig = {
-  name: "React Bits Pro - AI SaaS Template",
-  description:
-    "Build, deploy, and scale AI-powered applications with enterprise-grade infrastructure. From ideation to production in minutes.",
-  url: "https://nexus-ai.com",
-  ogImage: "/og-image.png",
-  creator: "@nexusai",
-  authors: [
-    {
-      name: "Nexus AI",
-      url: "https://nexus-ai.com",
-    },
-  ],
-  keywords: [
-    "AI",
-    "artificial intelligence",
-    "machine learning",
-    "AI platform",
-    "LLM",
-    "GPT",
-    "AI API",
-    "developer tools",
-    "AI infrastructure",
-  ],
+  name: site.name,
+  description: site.description,
+  url: site.url,
+  ogImage: "https://nexus-ai.com/og-image.png",
+  creator: site.creator,
+  authors: [{ name: site.creator, url: site.url }],
+  keywords: ["IkunLab"],
 } as const;
 
 export const baseMetadata: Metadata = {
@@ -53,7 +39,7 @@ export const baseMetadata: Metadata = {
   },
   openGraph: {
     type: "website",
-    locale: "en_US",
+    locale: "zh_CN",
     url: siteConfig.url,
     title: siteConfig.name,
     description: siteConfig.description,
@@ -72,11 +58,10 @@ export const baseMetadata: Metadata = {
     title: siteConfig.name,
     description: siteConfig.description,
     images: [siteConfig.ogImage],
-    creator: siteConfig.creator,
   },
   icons: {
-    icon: "/favicon.ico",
-    shortcut: "/favicon-16x16.png",
+    icon: { url: "/icon.png?v=ikun", type: "image/png", sizes: "64x64" },
+    shortcut: "/favicon-16x16.png?v=ikun",
     apple: "/apple-icon.png",
   },
   manifest: "/site.webmanifest",
@@ -105,6 +90,7 @@ export function createMetadata({
       canonical: path,
     },
     openGraph: {
+      ...baseMetadata.openGraph,
       title: title ?? siteConfig.name,
       description: description ?? siteConfig.description,
       url,

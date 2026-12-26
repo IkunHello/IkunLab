@@ -78,7 +78,19 @@ export function AudioToggle({
     audio.volume = 0;
     audioRef.current = audio;
 
+    // Capture native volume changes as well as the inline sound button.
+    const stopForVideo = (event: Event) => {
+      const video = event.target;
+      if (!(video instanceof HTMLVideoElement) || video.muted || !video.volume) return;
+      cancelAnimationFrame(fadeFrameRef.current);
+      audio.pause();
+      isPlayingRef.current = false;
+      setIsPlaying(false);
+    };
+    document.addEventListener("volumechange", stopForVideo, true);
+
     return () => {
+      document.removeEventListener("volumechange", stopForVideo, true);
       cancelAnimationFrame(fadeFrameRef.current);
       audio.pause();
       audio.src = "";
@@ -153,6 +165,9 @@ export function AudioToggle({
     if (!audio) return;
 
     if (nextPlaying) {
+      document.querySelectorAll("video").forEach((video) => {
+        if (!video.muted) video.muted = true;
+      });
       cancelAnimationFrame(fadeFrameRef.current);
       audio.currentTime = 0;
       audio.volume = 0;
