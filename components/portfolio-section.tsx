@@ -25,7 +25,7 @@ export function PortfolioSection({ category }: PortfolioSectionProps): ReactNode
         </div>
       </div>
 
-      <div className="relative mx-auto max-w-[min(1340px,82vw)] px-4 sm:px-6 lg:px-8 xl:px-12">
+      <div className="relative mx-auto w-full px-2.5 sm:px-4 md:max-w-[min(1340px,82vw)] md:px-6 lg:px-8 xl:px-12">
         {category.introImage && (
           <div className="mb-28 md:mb-40">
             <PortfolioImageCard
@@ -68,7 +68,7 @@ export function PortfolioSection({ category }: PortfolioSectionProps): ReactNode
               </div>
 
               {/* Main Visuals with 3001-style Curve Field + Scale-Up Entrance */}
-              <div className="space-y-6">
+              <div className="flex flex-col">
                 <PortfolioImageCard
                   src={project.image}
                   alt={project.title}
@@ -80,7 +80,7 @@ export function PortfolioSection({ category }: PortfolioSectionProps): ReactNode
                 />
 
                 {project.secondaryImages && project.secondaryImages.length > 0 && (
-                  <div className="space-y-6">
+                  <div className="flex flex-col">
                     {project.secondaryImages.map((imgSrc, imgIdx) => (
                       <PortfolioImageCard
                         key={imgSrc}

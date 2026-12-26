@@ -114,7 +114,7 @@ export function Footer(): ReactNode {
             <div className="flex w-full max-w-[260px] flex-col items-center rounded-3xl border border-border/40 bg-white/[0.03] p-5 backdrop-blur-sm">
               <div className="w-full overflow-hidden rounded-2xl bg-white p-2.5">
                 <img
-                  src="/img/wechat-qr.png"
+                  src="/img/wechat-qr.webp"
                   alt="Ikun 微信二维码"
                   className="block aspect-square w-full object-contain"
                 />

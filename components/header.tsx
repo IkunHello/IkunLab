@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { PORTFOLIO_CATEGORIES } from "@/lib/portfolio-data";
 import { scrollToY } from "@/lib/scroll";
+import { AudioToggle } from "./audio-toggle";
 import GooeyNav from "./gooey-nav";
 
 interface NavItem {
@@ -85,20 +86,19 @@ export function Header(): ReactNode {
   const [isOpen, setIsOpen] = useState(false);
   const [activeId, setActiveId] = useState<string>("hero");
   const [navTheme, setNavTheme] = useState<"light" | "dark">("light");
+  const [audioTheme, setAudioTheme] = useState<"light" | "dark">("light");
   const scrollSpyLockUntilRef = useRef(0);
 
   useEffect(() => {
     let rafId = 0;
 
-    const detectNavTheme = (): "light" | "dark" => {
+    const detectThemeAtX = (probeX: number): "light" | "dark" => {
       // Hero top is always light (#f3f3f5) until the rising dark curtain reaches the navbar
       if (window.scrollY < window.innerHeight * 0.42) {
         return "light";
       }
 
-      // Check if a portfolio image is currently passing underneath the navbar center (y ≈ 40px)
       const navProbeY = 40;
-      const navCenterX = window.innerWidth * 0.5;
       const images = document.querySelectorAll<HTMLElement>(
         ".portfolio-curve-image"
       );
@@ -108,8 +108,8 @@ export function Header(): ReactNode {
         if (
           rect.top <= navProbeY + 18 &&
           rect.bottom >= navProbeY - 18 &&
-          rect.left <= navCenterX &&
-          rect.right >= navCenterX &&
+          rect.left <= probeX &&
+          rect.right >= probeX &&
           rect.height > 0
         ) {
           const img = container.querySelector<HTMLImageElement>("img");
@@ -128,8 +128,11 @@ export function Header(): ReactNode {
 
     const runCheck = () => {
       rafId = 0;
-      const nextTheme = detectNavTheme();
-      setNavTheme((prev) => (prev === nextTheme ? prev : nextTheme));
+      const nextNavTheme = detectThemeAtX(window.innerWidth * 0.5);
+      setNavTheme((prev) => (prev === nextNavTheme ? prev : nextNavTheme));
+
+      const nextAudioTheme = detectThemeAtX(36);
+      setAudioTheme((prev) => (prev === nextAudioTheme ? prev : nextAudioTheme));
 
       // Skip intermediate activeId updates while a programmatic anchor jump is in flight
       if (performance.now() < scrollSpyLockUntilRef.current) return;
@@ -231,7 +234,12 @@ export function Header(): ReactNode {
         animate={{ y: 0, opacity: 1, filter: "blur(0px)" }}
         transition={{ duration: 0.6, ease: [0.25, 0.46, 0.45, 0.94] }}
       >
-        <div className="mx-auto flex h-20 max-w-7xl items-center justify-end px-4 sm:px-6 lg:justify-center lg:px-8">
+        <div className="relative flex h-20 w-full items-center justify-end px-4 sm:px-6 lg:justify-center lg:px-8">
+          {/* Top-left ambient audio toggle */}
+          <div className="absolute top-1/2 left-4 -translate-y-1/2 sm:left-6 lg:left-8">
+            <AudioToggle theme={audioTheme} />
+          </div>
+
           <div className="hidden lg:block">
             <GooeyNav
               items={gooeyItems}

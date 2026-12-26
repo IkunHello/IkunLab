@@ -70,9 +70,12 @@ const fragmentShader = `
     vec2 baseTextureUv = coverUv(warpedUv);
     vec4 color = texture2D(uTexture, clamp(baseTextureUv, 0.001, 0.999));
 
-    vec2 localPoint = (warpedUv - 0.5) * uRectSize;
-    float distanceToEdge = roundedBox(localPoint, uRectSize * 0.5, uRadius);
-    float alpha = 1.0 - smoothstep(-1.25, 1.25, distanceToEdge);
+    float alpha = 1.0;
+    if (uRadius > 0.0) {
+      vec2 localPoint = (warpedUv - 0.5) * uRectSize;
+      float distanceToEdge = roundedBox(localPoint, uRectSize * 0.5, uRadius);
+      alpha = 1.0 - smoothstep(-1.25, 1.25, distanceToEdge);
+    }
     gl_FragColor = vec4(color.rgb, color.a * alpha * uOpacity);
     #include <colorspace_fragment>
   }
@@ -96,9 +99,6 @@ type CurveEntry = {
   image: HTMLImageElement;
   mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   uniforms: EntryUniforms;
-  hover: number;
-  hoverVelocity: number;
-  targetHover: number;
   entranceProgress: number;
   entranceActive: boolean;
 };
@@ -110,10 +110,6 @@ export function ProjectCurveField() {
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
-
-    const supportsHover = matchMedia(
-      "(hover: hover) and (pointer: fine)"
-    ).matches;
 
     const renderer = new THREE.WebGLRenderer({
       canvas,
@@ -148,8 +144,6 @@ export function ProjectCurveField() {
     let frame = 0;
     let needsSync = true;
     let lastFrameTime = performance.now();
-    let pointerClientX = Number.NEGATIVE_INFINITY;
-    let pointerClientY = Number.NEGATIVE_INFINITY;
     const renderResolution = new THREE.Vector2();
 
     const wake = () => {
@@ -242,7 +236,7 @@ export function ProjectCurveField() {
             },
             uAnchorUv: { value: new THREE.Vector2(0.5, 0.5) },
             uStrength: { value: 0 },
-            uRadius: { value: 16 },
+            uRadius: { value: 0 },
             uImageScale: { value: 1.0 },
             uOpacity: { value: 1 },
           };
@@ -267,9 +261,6 @@ export function ProjectCurveField() {
             image,
             mesh,
             uniforms,
-            hover: 0,
-            hoverVelocity: 0,
-            targetHover: 0,
             entranceProgress: card.classList.contains("visual-in-view") ? 1 : 0,
             entranceActive: card.classList.contains("visual-in-view"),
           });
@@ -330,22 +321,6 @@ export function ProjectCurveField() {
           : 1;
         const entranceScale = 0.72 + entranceScaleEase * 0.28;
 
-        const pointerIsInside =
-          supportsHover &&
-          pointerClientX >= rect.left &&
-          pointerClientX <= rect.right &&
-          pointerClientY >= rect.top &&
-          pointerClientY <= rect.bottom;
-        entry.targetHover = pointerIsInside ? 1 : 0;
-
-        const hoverOmega = Math.PI * 2 * 1.65;
-        entry.hoverVelocity +=
-          ((entry.targetHover - entry.hover) * hoverOmega * hoverOmega -
-            2 * 0.78 * hoverOmega * entry.hoverVelocity) *
-          deltaTime;
-        entry.hover += entry.hoverVelocity * deltaTime;
-        const hoverRatio = Math.max(0, Math.min(1, entry.hover));
-
         mesh.position.set(
           rect.left + rect.width * 0.5,
           height - rect.top - rect.height * 0.5,
@@ -364,8 +339,7 @@ export function ProjectCurveField() {
           1 - rect.bottom / height
         );
         uniforms.uStrength.value = strength;
-        uniforms.uImageScale.value =
-          1.0 + hoverRatio * 0.018 + (1 - entranceEase) * 0.03;
+        uniforms.uImageScale.value = 1.0 + (1 - entranceEase) * 0.03;
         uniforms.uOpacity.value = entry.entranceActive
           ? Math.min(1, entranceEase * 1.15)
           : Number.parseFloat(getComputedStyle(card).opacity) || 0;
@@ -374,11 +348,7 @@ export function ProjectCurveField() {
           image.naturalHeight
         );
 
-        if (
-          Math.abs(entry.targetHover - entry.hover) > 0.001 ||
-          Math.abs(entry.hoverVelocity) > 0.001 ||
-          (entry.entranceActive && entry.entranceProgress < 1)
-        ) {
+        if (entry.entranceActive && entry.entranceProgress < 1) {
           animating = true;
         }
       });
@@ -416,22 +386,6 @@ export function ProjectCurveField() {
       wake();
     };
 
-    const onPointerMove = (event: PointerEvent) => {
-      if (!supportsHover) return;
-      pointerClientX = event.clientX;
-      pointerClientY = event.clientY;
-      wake();
-    };
-
-    const onPointerLeave = () => {
-      pointerClientX = Number.NEGATIVE_INFINITY;
-      pointerClientY = Number.NEGATIVE_INFINITY;
-      entries.forEach((entry) => {
-        entry.targetHover = 0;
-      });
-      wake();
-    };
-
     const onCardReveal = () => wake();
 
     resize();
@@ -440,21 +394,14 @@ export function ProjectCurveField() {
 
     window.addEventListener("resize", resize);
     window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("pointermove", onPointerMove, { passive: true });
     window.addEventListener("portfolio-card-reveal", onCardReveal);
-    document.documentElement.addEventListener("pointerleave", onPointerLeave);
 
     return () => {
       if (frame) cancelAnimationFrame(frame);
       document.documentElement.classList.remove("has-curve-field");
       window.removeEventListener("resize", resize);
       window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("portfolio-card-reveal", onCardReveal);
-      document.documentElement.removeEventListener(
-        "pointerleave",
-        onPointerLeave
-      );
       clearEntries();
       textureCache.forEach((texture) => texture.dispose());
       renderer.dispose();

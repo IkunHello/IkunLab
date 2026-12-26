@@ -244,7 +244,7 @@ export function BilateralBlurReveal({
         {/* Unified razor-sharp reading layer (active throughout center of viewport) */}
         <div ref={crispLayerRef} className="absolute inset-0">
           <div
-            className="h-full w-full bg-cover bg-center transition-transform duration-700 ease-out hover:scale-[1.015]"
+            className="h-full w-full bg-cover bg-center"
             style={{ backgroundImage: `url(${src})` }}
             role="img"
             aria-label={alt}
